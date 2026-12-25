@@ -1,7 +1,7 @@
 
 const Product = require("../models/Product");
 const Shop = require("../models/Shop");
-
+const normalizeSearchText = require("../utils/searchUtils");
 // Add a new product
 const addProduct = async (req, res) => {
     try {
@@ -290,10 +290,97 @@ const deactivateProduct = async (req, res) => {
     }
 };
 
+const searchProducts = async (req, res) => {
+    try {
+        const { query } = req.query;
+
+        if (!query || !query.trim()) {
+            return res.status(400).json({
+                message: "Please provide a search query"
+            });
+        }
+
+        // Normalize customer search query
+        const normalizedQuery = normalizeSearchText(query);
+
+        const queryWords = query
+            .toLowerCase()
+            .split(/[^a-z0-9]+/)
+            .filter(Boolean);
+
+        // Find active products with available stock
+        const products = await Product.find({
+            isActive: true,
+            availableStock: { $gt: 0 }
+        }).populate({
+            path: "shopId",
+            match: { isActive: true },
+            select: "shopName address phone category openingTime closingTime"
+        });
+
+        // Match normalized product names
+        const matchingProducts = products.filter((product) => {
+            if (!product.shopId) return false;
+
+            const normalizedProductName =
+                normalizeSearchText(product.productName);
+
+            const productWords = product.productName
+                .toLowerCase()
+                .split(/[^a-z0-9]+/)
+                .filter(Boolean);
+
+            const normalizedMatch =
+                normalizedProductName.includes(normalizedQuery);
+
+            const wordMatch = queryWords.every((word) =>
+                productWords.some((productWord) =>
+                    productWord.includes(word)
+                )
+            );
+
+            return normalizedMatch || wordMatch;
+        });
+
+       const formattedProducts = matchingProducts.map((product) => ({
+    productId: product._id,
+    productName: product.productName,
+    category: product.category,
+    description: product.description,
+    price: product.price,
+    availableStock: product.availableStock,
+    imageUrl: product.imageUrl,
+
+    shop: {
+        shopId: product.shopId._id,
+        shopName: product.shopId.shopName,
+        address: product.shopId.address,
+        phone: product.shopId.phone,
+        openingTime: product.shopId.openingTime,
+        closingTime: product.shopId.closingTime
+    }
+}));
+
+return res.status(200).json({
+    message: "Products fetched successfully",
+    count: formattedProducts.length,
+    products: formattedProducts
+});
+
+    } catch (error) {
+        console.error("Search Products Error:", error);
+
+        return res.status(500).json({
+            message: "Server error while searching products"
+        });
+    }
+};
+
 
 module.exports = {
     addProduct,
     getMyProducts,
     updateProduct,
-    deactivateProduct
+    deactivateProduct,
+    searchProducts
 };

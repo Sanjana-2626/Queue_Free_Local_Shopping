@@ -5,7 +5,8 @@ const {
     addProduct,
     getMyProducts,
     updateProduct,
-    deactivateProduct
+    deactivateProduct,
+    searchProducts
 } = require("../controllers/productController");
 
 const {
@@ -44,5 +45,8 @@ router.patch(
     authorizeRoles("SHOPKEEPER"),
     deactivateProduct
 );
+
+// Customer product search
+router.get("/search", searchProducts);
 
 module.exports = router;
