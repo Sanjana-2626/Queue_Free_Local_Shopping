@@ -115,7 +115,185 @@ const getMyProducts = async (req, res) => {
 };
 
 
+
+const updateProduct = async (req, res) => {
+    try {
+        const { productId } = req.params;
+
+        const {
+            productName,
+            category,
+            description,
+            price,
+            imageUrl,
+            isActive
+        } = req.body;
+
+        // Find the logged-in shopkeeper's shop
+        const shop = await Shop.findOne({
+            ownerId: req.user.userId
+        });
+
+        if (!shop) {
+            return res.status(404).json({
+                message: "Shop not found"
+            });
+        }
+
+        // Prepare only the allowed fields for update
+        const updates = {};
+
+        if (productName !== undefined) {
+            if (typeof productName !== "string" || !productName.trim()) {
+                return res.status(400).json({
+                    message: "Product name cannot be empty"
+                });
+            }
+            updates.productName = productName.trim();
+        }
+
+        if (category !== undefined) {
+            if (typeof category !== "string" || !category.trim()) {
+                return res.status(400).json({
+                    message: "Category cannot be empty"
+                });
+            }
+            updates.category = category.trim();
+        }
+
+        if (description !== undefined) {
+            updates.description = description;
+        }
+
+        if (price !== undefined) {
+            if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
+                return res.status(400).json({
+                    message: "Price must be a valid non-negative number"
+                });
+            }
+            updates.price = price;
+        }
+
+        if (imageUrl !== undefined) {
+            updates.imageUrl = imageUrl;
+        }
+
+        if (isActive !== undefined) {
+            if (typeof isActive !== "boolean") {
+                return res.status(400).json({
+                    message: "isActive must be a boolean"
+                });
+            }
+            updates.isActive = isActive;
+        }
+
+        if (Object.keys(updates).length === 0) {
+            return res.status(400).json({
+                message: "No valid fields provided for update"
+            });
+        }
+
+        // Update only a product belonging to this shop
+        const updatedProduct = await Product.findOneAndUpdate(
+            {
+                _id: productId,
+                shopId: shop._id
+            },
+            { $set: updates },
+            {
+                new: true,
+                runValidators: true
+            }
+        );
+
+        if (!updatedProduct) {
+            return res.status(404).json({
+                message: "Product not found in your shop"
+            });
+        }
+
+        return res.status(200).json({
+            message: "Product updated successfully",
+            product: updatedProduct
+        });
+
+    } catch (error) {
+        console.error("Update Product Error:", error);
+
+        if (error.name === "CastError") {
+            return res.status(400).json({
+                message: "Invalid product ID"
+            });
+        }
+
+        return res.status(500).json({
+            message: "Server error while updating product"
+        });
+    }
+};
+
+const deactivateProduct = async (req, res) => {
+    try {
+        const { productId } = req.params;
+
+        // Find the shop owned by the logged-in shopkeeper
+        const shop = await Shop.findOne({
+            ownerId: req.user.userId
+        });
+
+        if (!shop) {
+            return res.status(404).json({
+                message: "Shop not found"
+            });
+        }
+
+        // Find the product belonging to this shop
+        const product = await Product.findOne({
+            _id: productId,
+            shopId: shop._id
+        });
+
+        if (!product) {
+            return res.status(404).json({
+                message: "Product not found in your shop"
+            });
+        }
+
+        // Check whether the product is already inactive
+        if (!product.isActive) {
+            return res.status(400).json({
+                message: "Product is already inactive"
+            });
+        }
+
+        // Deactivate the product
+        product.isActive = false;
+        await product.save();
+
+        return res.status(200).json({
+            message: "Product deactivated successfully",
+            product
+        });
+
+    } catch (error) {
+        console.error("Deactivate Product Error:", error);
+
+        if (error.name === "CastError") {
+            return res.status(400).json({
+                message: "Invalid product ID"
+            });
+        }
+
+        return res.status(500).json({
+            message: "Server error while deactivating product"
+        });
+    }
+};
+
+
 module.exports = {
     addProduct,
-    getMyProducts
+    getMyProducts,
+    updateProduct,
+    deactivateProduct
 };

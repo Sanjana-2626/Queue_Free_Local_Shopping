@@ -1,10 +1,11 @@
-
 const express = require("express");
 const router = express.Router();
 
 const {
     addProduct,
-    getMyProducts
+    getMyProducts,
+    updateProduct,
+    deactivateProduct
 } = require("../controllers/productController");
 
 const {
@@ -28,5 +29,20 @@ router.get(
     getMyProducts
 );
 
-module.exports = router;
+// Update product
+router.put(
+    "/update/:productId",
+    verifyToken,
+    authorizeRoles("SHOPKEEPER"),
+    updateProduct
+);
 
+// Deactivate product
+router.patch(
+    "/deactivate/:productId",
+    verifyToken,
+    authorizeRoles("SHOPKEEPER"),
+    deactivateProduct
+);
+
+module.exports = router;
