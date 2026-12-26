@@ -4,7 +4,11 @@ const router = express.Router();
 
 const {
     createReservation,
-    cancelReservation
+    cancelReservation,
+    getMyReservations,
+    verifyReservationQR,
+    confirmCollection,
+    getShopReservations
 } = require("../controllers/reservationController");
 
 const {
@@ -26,6 +30,38 @@ router.patch(
     verifyToken,
     authorizeRoles("CUSTOMER"),
     cancelReservation
+);
+
+// Customer - View my reservations
+router.get(
+    "/my-reservations",
+    verifyToken,
+    authorizeRoles("CUSTOMER"),
+    getMyReservations
+);
+
+// Shopkeeper - View shop reservations
+router.get(
+    "/shop-reservations",
+    verifyToken,
+    authorizeRoles("SHOPKEEPER"),
+    getShopReservations
+);
+
+// Shopkeeper - Verify reservation QR code
+router.post(
+    "/verify-qr",
+    verifyToken,
+    authorizeRoles("SHOPKEEPER"),
+    verifyReservationQR
+);
+
+
+router.patch(
+    "/confirm/:reservationId",
+    verifyToken,
+    authorizeRoles("SHOPKEEPER"),
+    confirmCollection
 );
 
 module.exports = router;

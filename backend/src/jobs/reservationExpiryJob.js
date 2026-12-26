@@ -33,7 +33,7 @@ const processExpiredReservations = async () => {
                                 $set: { status: "EXPIRED" }
                             },
                             {
-                                new: true,
+                                returnDocument: "after",
                                 session
                             }
                         );

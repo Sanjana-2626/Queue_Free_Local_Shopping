@@ -6,7 +6,8 @@ const {
     getMyProducts,
     updateProduct,
     deactivateProduct,
-    searchProducts
+    searchProducts,
+    recordOfflineSale
 } = require("../controllers/productController");
 
 const {
@@ -48,5 +49,13 @@ router.patch(
 
 // Customer product search
 router.get("/search", searchProducts);
+
+// Record offline sale
+router.patch(
+    "/record-offline-sale/:productId",
+    verifyToken,
+    authorizeRoles("SHOPKEEPER"),
+    recordOfflineSale
+);
 
 module.exports = router;

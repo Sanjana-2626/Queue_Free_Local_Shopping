@@ -377,10 +377,91 @@ return res.status(200).json({
 };
 
 
+
+const recordOfflineSale = async (req, res) => {
+    try {
+        const { productId } = req.params;
+        const quantity = Number(req.body.quantity);
+
+        // Validate quantity
+        if (!Number.isInteger(quantity) || quantity <= 0) {
+            return res.status(400).json({
+                message: "Quantity must be a positive integer"
+            });
+        }
+
+        // Find the logged-in shopkeeper's active shop
+        const shop = await Shop.findOne({
+            ownerId: req.user.userId,
+            isActive: true
+        });
+
+        if (!shop) {
+            return res.status(404).json({
+                message: "Active shop not found"
+            });
+        }
+
+        // Check whether the product belongs to this shop
+        const product = await Product.findOne({
+            _id: productId,
+            shopId: shop._id,
+            isActive: true
+        });
+
+        if (!product) {
+            return res.status(404).json({
+                message: "Product not found"
+            });
+        }
+
+        // Atomically record the offline sale
+        const updatedProduct = await Product.findOneAndUpdate(
+            {
+                _id: productId,
+                shopId: shop._id,
+                isActive: true,
+                availableStock: { $gte: quantity }
+            },
+            {
+                $inc: {
+                    totalStock: -quantity,
+                    availableStock: -quantity
+                }
+            },
+            {
+                returnDocument: "after",
+                runValidators: true
+            }
+        );
+
+        if (!updatedProduct) {
+            return res.status(409).json({
+                message: "Insufficient available stock"
+            });
+        }
+
+        return res.status(200).json({
+            message: "Offline sale recorded successfully",
+            product: updatedProduct
+        });
+
+    } catch (error) {
+        console.error("Record Offline Sale Error:", error);
+
+        return res.status(500).json({
+            message: "Server error while recording offline sale"
+        });
+    }
+};
+
+
+
 module.exports = {
     addProduct,
     getMyProducts,
     updateProduct,
     deactivateProduct,
-    searchProducts
+    searchProducts,
+    recordOfflineSale
 };
