@@ -52,7 +52,6 @@ async function decodeImage(file) {
 
 const emptyForm = {
   productName: "",
-  category: "Grocery",
   description: "",
   price: "",
   totalStock: "",
@@ -80,8 +79,7 @@ export default function ShopkeeperDashboard() {
     shopName: "",
     phone: "",
     address: "",
-    category: "Grocery",
-    openingTime: "09:00",
+      openingTime: "09:00",
     closingTime: "21:00",
   });
 
@@ -132,7 +130,6 @@ export default function ShopkeeperDashboard() {
     setEditingId(product.id);
     setForm({
       productName: product.productName || "",
-      category: product.category || "Grocery",
       description: product.description || "",
       price: String(product.price ?? ""),
       totalStock: String(product.totalStock),
@@ -170,7 +167,6 @@ export default function ShopkeeperDashboard() {
         editingId
           ? productService.updateProduct(editingId, {
               productName: form.productName,
-              category: form.category,
               description: form.description,
               imageUrl: form.imageUrl,
               price,
@@ -239,7 +235,7 @@ export default function ShopkeeperDashboard() {
     return (
       <main className="wf-page">
         <div className="wf-wrap">
-          <button onClick={handleLogout}>Logout</button>
+          <button className="shopkeeper-logout-btn" onClick={handleLogout}>Logout</button>
           {notice && <p className="wf-success">{notice}</p>}
           {status === "loading" && <p>Loading your shop...</p>}
           {status === "noShop" && (
@@ -249,7 +245,6 @@ export default function ShopkeeperDashboard() {
                 ["shopName", "Shop name", "text"],
                 ["phone", "Phone", "tel"],
                 ["address", "Address", "text"],
-                ["category", "Category", "text"],
                 ["openingTime", "Opens", "time"],
                 ["closingTime", "Closes", "time"],
               ].map(([key, label, type]) => (
@@ -263,6 +258,12 @@ export default function ShopkeeperDashboard() {
                   />
                 </label>
               ))}
+              <label>
+                Category
+                <select required value={shopForm.category} onChange={(e) => setShopForm({ ...shopForm, category: e.target.value })}>
+                  {["Grocery", "Electronics", "Stationery", "General Store", "Home Needs", "Other"].map((category) => <option key={category}>{category}</option>)}
+                </select>
+              </label>
               <button className="wf-primary" disabled={busy}>Register shop</button>
             </form>
           )}
@@ -284,7 +285,7 @@ export default function ShopkeeperDashboard() {
             </p>
           </div>
 
-          <button onClick={handleLogout}>
+          <button className="shopkeeper-logout-btn" onClick={handleLogout}>
             Logout
           </button>
         </div>
@@ -473,34 +474,7 @@ export default function ShopkeeperDashboard() {
                 }
               />
             </label>
-
-            <label>
-              Category
-              <select
-                value={form.category}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    category: e.target.value,
-                  })
-                }
-              >
-                {[
-                  "Grocery",
-                  "Electronics",
-                  "Stationery",
-                  "Clothing",
-                  "Fruits and Vegetables",
-                  "General Store",
-                  "Home Needs",
-                  "Other",
-                ].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
-
-            <label>
+<label>
               Description
               <textarea
                 value={form.description}

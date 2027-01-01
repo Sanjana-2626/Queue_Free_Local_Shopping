@@ -57,7 +57,7 @@ function Register() {
           <label>Shop Name</label><input name="shopName" value={form.shopName} onChange={updateField} placeholder="Enter shop name" />
           <label>Shop Address</label><textarea name="address" value={form.address} onChange={updateField} placeholder="Enter complete shop address" />
           <label>Shop Category</label><select name="category" value={form.category} onChange={updateField}>
-            {["Grocery","Electronics","Stationery","Clothing","Fruits and Vegetables","General Store","Other"].map(x=><option key={x}>{x}</option>)}
+            {["Grocery","Electronics","Stationery","General Store","Home Needs","Other"].map(x=><option key={x}>{x}</option>)}
           </select>
           <div className="time-fields"><div><label>Opening Time</label><input name="openingTime" type="time" value={form.openingTime} onChange={updateField}/></div>
           <div><label>Closing Time</label><input name="closingTime" type="time" value={form.closingTime} onChange={updateField}/></div></div>

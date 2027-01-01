@@ -5,7 +5,7 @@ import { useAppData } from "../../context/AppDataContext";
 import "./CustomerDashboard.css";
 import { errorMessage } from "../../services/api";
 
-const categories = ["All","Grocery","Clothing","Electronics","Fruits and Vegetables","Home Needs","Stationery","General Store","Other"];
+const categories = ["All","Grocery","Electronics","Home Needs","Stationery","General Store","Other"];
 
 function CustomerDashboard() {
   const [selectedCategory,setSelectedCategory]=useState("All");

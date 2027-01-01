@@ -7,7 +7,6 @@ const addProduct = async (req, res) => {
     try {
         const {
             productName,
-            category,
             description,
             price,
             totalStock,
@@ -17,7 +16,6 @@ const addProduct = async (req, res) => {
         // Validate required fields
         if (
             !productName ||
-            !category ||
             price === undefined ||
             totalStock === undefined
         ) {
@@ -56,7 +54,7 @@ const addProduct = async (req, res) => {
         const newProduct = await Product.create({
             shopId: shop._id,
             productName,
-            category,
+            category: shop.category,
             description: description || "",
             price,
             totalStock,
@@ -122,7 +120,6 @@ const updateProduct = async (req, res) => {
 
         const {
             productName,
-            category,
             description,
             price,
             imageUrl,
@@ -140,8 +137,8 @@ const updateProduct = async (req, res) => {
             });
         }
 
-        // Prepare only the allowed fields for update
-        const updates = {};
+        // Product category always follows the registered shop category.
+        const updates = { category: shop.category };
 
         if (productName !== undefined) {
             if (typeof productName !== "string" || !productName.trim()) {
@@ -152,14 +149,6 @@ const updateProduct = async (req, res) => {
             updates.productName = productName.trim();
         }
 
-        if (category !== undefined) {
-            if (typeof category !== "string" || !category.trim()) {
-                return res.status(400).json({
-                    message: "Category cannot be empty"
-                });
-            }
-            updates.category = category.trim();
-        }
 
         if (description !== undefined) {
             updates.description = description;

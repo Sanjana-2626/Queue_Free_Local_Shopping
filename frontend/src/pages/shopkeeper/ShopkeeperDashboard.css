@@ -132,3 +132,7 @@
     height: 210px;
   }
 }
+
+.shopkeeper-logout-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 10px 22px; border: 0; border-radius: 10px; background: linear-gradient(135deg, #2864e8, #6a54c8); color: #fff; font-size: 14px; font-weight: 700; letter-spacing: .2px; box-shadow: 0 5px 13px rgba(40, 100, 232, .2); cursor: pointer; transition: transform .18s ease, box-shadow .18s ease; }
+.shopkeeper-logout-btn:hover { transform: translateY(-1px); box-shadow: 0 8px 17px rgba(40, 100, 232, .27); }
+.shopkeeper-logout-btn:focus-visible { outline: 3px solid #b8d0ff; outline-offset: 3px; }
