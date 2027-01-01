@@ -39,7 +39,8 @@ export function CartProvider({ children }) {
 
   const updateQuantity = (productId, newQuantity) => {
     const product = products.find((p) => p.id === productId);
-    const stock = Number(product?.availableStock ?? product?.totalStock ?? product?.stock ?? 0);
+    const current = cartItems.find((item) => item.id === productId);
+    const stock = Number(product?.availableStock ?? current?.stock ?? 0);
     if (!Number.isInteger(newQuantity) || newQuantity < 1) return;
     changeCart((previous) => previous.map((item) => item.id === productId
       ? { ...item, quantity: Math.min(newQuantity, stock), stock } : item));

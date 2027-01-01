@@ -14,7 +14,9 @@ function Register() {
   });
   const updateField = (e) => setForm((prev) => ({...prev, [e.target.name]:e.target.value}));
 
-  const handleSubmit = (e) => {
+  const [busy, setBusy] = useState(false);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     if (!form.name.trim() || !form.email.trim() || !form.phone || !form.password) {
@@ -29,9 +31,11 @@ function Register() {
     if (role === "SHOPKEEPER" && (!form.shopName.trim() || !form.address.trim())) {
       setError("Please enter your shop name and shop address."); return;
     }
-    const result = registerAccount({...form, role});
+    setBusy(true);
+    const result = await registerAccount({...form, role});
+    setBusy(false);
     if (!result.ok) { setError(result.message); return; }
-    navigate("/login", { state: { message: "Registration successful. Please log in with your new account." } });
+    navigate("/login", { state: { message: result.warning || "Registration successful. Please log in with your new account." } });
   };
 
   return (
@@ -59,7 +63,7 @@ function Register() {
           <div><label>Closing Time</label><input name="closingTime" type="time" value={form.closingTime} onChange={updateField}/></div></div>
         </>}
         {error && <p role="alert" style={{color:"#c62828",marginTop:10}}>{error}</p>}
-        <button type="submit" className="auth-button">Create Account</button>
+        <button type="submit" className="auth-button" disabled={busy}>{busy ? "Creating..." : "Create Account"}</button>
       </form>
       <p className="auth-footer">Already have an account? <Link to="/login">Login</Link></p>
     </div></div>

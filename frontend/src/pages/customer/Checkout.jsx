@@ -3,25 +3,40 @@ import { Link, useNavigate } from "react-router-dom";
 import { useCart } from "../../context/CartContext";
 import { useAppData } from "../../context/AppDataContext";
 import "../workflow.css";
+import { errorMessage } from "../../services/api";
+import { createReservation } from "../../services/orderService";
+import { saveQR } from "../../utils/qrStore";
 
 export default function Checkout() {
-  const { cartItems, cartTotal, clearCart } = useCart();
-  const { placeOrders, shops, profile } = useAppData();
+  const { cartItems, cartTotal, removeFromCart } = useCart();
+  const { profile } = useAppData();
   const nav = useNavigate();
-  const [form, setForm] = useState({ name: profile?.name || "", phone: profile?.phone || "" });
   const [error, setError] = useState("");
-  const shopCount = new Set(cartItems.map((item) => item.shopId).filter(Boolean)).size;
+  const [busy, setBusy] = useState(false);
+  const shopIds = [...new Set(cartItems.map((item) => item.shopId))];
+  const shopCount = shopIds.length;
 
-  const submit = (e) => {
+  // The backend takes one shop per reservation, so send one request for each shop.
+  const submit = async (e) => {
     e.preventDefault(); setError("");
     if (!cartItems.length) return setError("Your cart is empty.");
-    if (cartItems.some((item) => !item.shopId)) return setError("A product is missing its shop details. Please remove it and add it again.");
-    if (!/^[0-9]{10}$/.test(form.phone)) return setError("Enter a valid 10-digit phone number.");
-    try {
-      const created = placeOrders(cartItems, form);
-      clearCart();
-      nav("/customer/orders", { state: { newOrderIds: created.map((order) => order.id) } });
-    } catch (err) { setError(err.message); }
+    setBusy(true);
+    const failures = [];
+    let placed = 0;
+    for (const shopId of shopIds) {
+      const shopItems = cartItems.filter((item) => item.shopId === shopId);
+      try {
+        const reservation = await createReservation(shopId, shopItems.map((i) => ({ productId: i.id, quantity: i.quantity })));
+        saveQR(reservation.reservationCode, reservation.qrCode);
+        shopItems.forEach((i) => removeFromCart(i.id));
+        placed += 1;
+      } catch (err) {
+        failures.push(`${shopItems[0].shopName}: ${errorMessage(err)}`);
+      }
+    }
+    setBusy(false);
+    if (!failures.length) return nav("/customer/orders");
+    setError(`${placed ? `${placed} reservation(s) placed (see My Reservations). ` : ""}${failures.join("; ")}`);
   };
 
   return <main className="wf-page"><div className="wf-wrap">
@@ -30,13 +45,12 @@ export default function Checkout() {
     <div className="wf-columns">
       <form className="wf-card wf-form" onSubmit={submit}>
         <h2>Customer details</h2>
-        <label>Full name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-        <label>Mobile number<input required maxLength="10" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, "") })} /></label>
+        <p><b>{profile?.name}</b><br /><span className="wf-muted">{profile?.email}</span></p>
         <div className="wf-card"><h3>Pickup shops ({shopCount})</h3>
-          {[...new Set(cartItems.map((item) => item.shopId))].map((id) => { const shop = shops.find((s) => s.id === id); return <p key={id}><b>{shop?.shopName || cartItems.find((i) => i.shopId === id)?.shopName || "Selected shop"}</b><br /><span className="wf-muted">{shop?.address || "Visit this shop to collect your reservation."}</span></p>; })}
+          {shopIds.map((id) => { const item = cartItems.find((i) => i.shopId === id); return <p key={id}><b>{item.shopName}</b><br /><span className="wf-muted">{item.shopAddress || "Visit this shop to collect your reservation."}</span></p>; })}
         </div>
         {error && <p className="wf-error">{error}</p>}
-        <button className="wf-primary">Place {shopCount > 1 ? `${shopCount} reservations` : "reservation"}</button>
+        <button className="wf-primary" disabled={busy || !cartItems.length}>{busy ? "Reserving..." : "Place"} {!busy && (shopCount > 1 ? `${shopCount} reservations` : "reservation")}</button>
       </form>
       <aside className="wf-card"><h2>Reservation summary</h2>
         {cartItems.map((i) => <div className="wf-row" key={i.id}><span>{i.productName || i.name} × {i.quantity}<small>{i.shopName || i.shop}</small></span><b>₹{i.price * i.quantity}</b></div>)}

@@ -12,14 +12,18 @@ function Login() {
   const [error, setError] = useState("");
   const [message] = useState(location.state?.message || "");
 
-  const handleSubmit = (e) => {
+  const [busy, setBusy] = useState(false);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     if (!form.email.trim() || !form.password) {
       setError("Please enter your email and password.");
       return;
     }
-    const result = loginAccount(form.email, form.password, form.role);
+    setBusy(true);
+    const result = await loginAccount(form.email, form.password, form.role);
+    setBusy(false);
     if (!result.ok) {
       setError(result.message);
       return;
@@ -49,7 +53,7 @@ function Login() {
           </select>
           {message && <p role="status" style={{color:"#176b3a",marginTop:10}}>{message}</p>}
           {error && <p role="alert" style={{color:"#c62828",marginTop:10}}>{error}</p>}
-          <button type="submit" className="auth-button">Login</button>
+          <button type="submit" className="auth-button" disabled={busy}>{busy ? "Logging in..." : "Login"}</button>
         </form>
         <p className="auth-footer">Don't have an account? <Link to="/register">Register</Link></p>
       </div>

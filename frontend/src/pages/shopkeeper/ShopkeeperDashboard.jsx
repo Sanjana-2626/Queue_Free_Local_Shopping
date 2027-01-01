@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAppData } from "../../context/AppDataContext";
-import { Html5QrcodeScanner } from "html5-qrcode";
+import { Html5QrcodeScanner, Html5QrcodeScanType } from "html5-qrcode";
+import jsQR from "jsqr";
 import "../workflow.css";
 import "./ShopkeeperDashboard.css";
+import { errorMessage } from "../../services/api";
+import { registerShop } from "../../services/shopService";
+import * as productService from "../../services/productService";
+import * as orderService from "../../services/orderService";
 function Scanner({ onResult }) {
   useEffect(() => {
     const scanner = new Html5QrcodeScanner(
@@ -11,6 +16,8 @@ function Scanner({ onResult }) {
       {
         fps: 8,
         qrbox: { width: 220, height: 220 },
+        // Image files are decoded with jsQR below, which reads these QR codes more reliably.
+        supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA],
       },
       false
     );
@@ -31,6 +38,18 @@ function Scanner({ onResult }) {
   return <div id="qf-reader" />;
 }
 
+// Read the token from an uploaded QR screenshot.
+async function decodeImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  const context = canvas.getContext("2d");
+  context.drawImage(bitmap, 0, 0);
+  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
+  return jsQR(data, width, height)?.data || "";
+}
+
 const emptyForm = {
   productName: "",
   category: "Grocery",
@@ -41,54 +60,84 @@ const emptyForm = {
 };
 
 export default function ShopkeeperDashboard() {
-  const {
-    myProducts,
-    addProduct,
-    updateProduct,
-    deleteProduct,
-    setProductActive,
-    myOrders,
-    setOrders,
-    currentShop,
-    updateShop,
-    logout,
-  } = useAppData();
-
+  const { logout } = useAppData();
   const navigate = useNavigate();
 
   const [tab, setTab] = useState("overview");
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
   const [scan, setScan] = useState("");
+  const [verified, setVerified] = useState(null);
+  const [scannerKey, setScannerKey] = useState(0);
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [status, setStatus] = useState("loading"); // loading | ready | noShop | error
+  const [myProducts, setMyProducts] = useState([]);
+  const [myOrders, setMyOrders] = useState([]);
+  const [shopName, setShopName] = useState("");
+  const [shopForm, setShopForm] = useState({
+    shopName: "",
+    phone: "",
+    address: "",
+    category: "Grocery",
+    openingTime: "09:00",
+    closingTime: "21:00",
+  });
 
   const handleScanResult = useCallback((text) => {
     setScan(text);
   }, []);
 
-  const [shopForm, setShopForm] = useState({
-    shopName: currentShop?.shopName || "",
-    phone: currentShop?.phone || "",
-    address: currentShop?.address || "",
-    category: currentShop?.category || "Grocery",
-    openingTime: currentShop?.openingTime || "09:00",
-    closingTime: currentShop?.closingTime || "21:00",
-  });
+  const load = useCallback(async () => {
+    try {
+      const products = await productService.getMyProducts();
+      const data = await orderService.getShopReservations();
+      setMyProducts(products.map((p) => ({ ...p, id: p._id })));
+      setMyOrders(data.reservations);
+      setShopName(data.shopName);
+      setStatus("ready");
+    } catch (error) {
+      if (error.response?.status === 404) {
+        setStatus("noShop");
+      } else {
+        setStatus("error");
+        setNotice(errorMessage(error));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // Run an API action, show the result and reload the latest data.
+  const run = async (action, successMessage) => {
+    setBusy(true);
+    setNotice("");
+    try {
+      await action();
+      await load();
+      setNotice(successMessage);
+      return true;
+    } catch (error) {
+      setNotice(errorMessage(error));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const startEdit = (product) => {
     setEditingId(product.id);
-
     setForm({
       productName: product.productName || "",
       category: product.category || "Grocery",
       description: product.description || "",
       price: String(product.price ?? ""),
-      totalStock: String(
-        product.totalStock ?? product.availableStock ?? 0
-      ),
+      totalStock: String(product.totalStock),
       imageUrl: product.imageUrl || "",
     });
-
     setTab("add");
     setNotice(`Editing ${product.productName}.`);
   };
@@ -100,166 +149,127 @@ export default function ShopkeeperDashboard() {
     setNotice("");
   };
 
-  const handleDelete = (product) => {
-    const confirmed = window.confirm(
-      `Are you sure you want to permanently delete "${product.productName}"?`
-    );
-
-    if (!confirmed) return;
-
-    deleteProduct(product.id);
-
-    if (editingId === product.id) {
-      setEditingId(null);
-      setForm(emptyForm);
-    }
-
-    setNotice(`${product.productName} has been deleted.`);
-  };
-
-  const saveProduct = (e) => {
+  const saveProduct = async (e) => {
     e.preventDefault();
 
     const price = Number(form.price);
-    const newTotal = Number(form.totalStock);
+    const totalStock = Number(form.totalStock);
 
     if (!Number.isFinite(price) || price < 0) {
       setNotice("Please enter a valid product price.");
       return;
     }
 
-    if (!Number.isInteger(newTotal) || newTotal < 0) {
+    if (!Number.isInteger(totalStock) || totalStock < 0) {
       setNotice("Please enter a valid whole-number stock.");
       return;
     }
 
-    if (editingId) {
-      const existing = myProducts.find(
-        (p) => p.id === editingId
-      );
+    const saved = await run(
+      () =>
+        editingId
+          ? productService.updateProduct(editingId, {
+              productName: form.productName,
+              category: form.category,
+              description: form.description,
+              imageUrl: form.imageUrl,
+              price,
+            })
+          : productService.addProduct({ ...form, price, totalStock }),
+      editingId ? "Product updated successfully." : "Product added to your shop."
+    );
 
-      if (!existing) {
-        setNotice("Product not found. Please refresh and try again.");
-        return;
-      }
-
-      const oldTotal = Number(
-        existing.totalStock ?? existing.availableStock ?? 0
-      );
-
-      const oldAvailable = Number(
-        existing.availableStock ?? oldTotal
-      );
-
-      const reserved = Math.max(0, oldTotal - oldAvailable);
-
-      if (newTotal < reserved) {
-        setNotice(
-          `Stock cannot be lower than ${reserved} already reserved item(s).`
-        );
-        return;
-      }
-
-      updateProduct(editingId, {
-        ...form,
-        price,
-        totalStock: newTotal,
-        availableStock: newTotal - reserved,
-      });
-
-      setNotice("Product updated successfully.");
-    } else {
-      addProduct({
-        ...form,
-        price,
-        totalStock: newTotal,
-        availableStock: newTotal,
-      });
-
-      setNotice("Product added to your shop.");
+    if (saved) {
+      setForm(emptyForm);
+      setEditingId(null);
+      setTab("products");
     }
-
-    setForm(emptyForm);
-    setEditingId(null);
-    setTab("products");
   };
 
-  const verify = () => {
-    let data;
+  const offlineSale = (product) => {
+    const input = window.prompt(`Units of "${product.productName}" sold in the shop:`, "1");
+    if (input === null) return;
+    run(() => productService.recordOfflineSale(product.id, Number(input)), "Offline sale recorded.");
+  };
 
+  const uploadQR = async (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    setNotice("");
+    setVerified(null);
+    const text = await decodeImage(file).catch(() => "");
+    setScan(text);
+    if (!text) setNotice("No QR code found in that image.");
+  };
+
+  const verify = async () => {
+    setNotice("");
+    setVerified(null);
     try {
-      data = JSON.parse(scan);
-    } catch {
-      setNotice(
-        "Invalid QR token. Please scan the customer's reservation QR."
-      );
-      return;
+      setVerified(await orderService.verifyQR(scan.trim()));
+    } catch (error) {
+      setNotice(errorMessage(error));
     }
-
-    const order = myOrders.find(
-      (o) => o.id === data.orderId && o.shopId === data.shopId
-    );
-
-    if (!order) {
-      setNotice(
-        "Reservation not found for your shop. Please scan the QR issued for this shop."
-      );
-      return;
-    }
-
-    if (data.expiresAt !== order.expiresAt) {
-      setNotice(
-        "QR token details do not match this reservation."
-      );
-      return;
-    }
-
-    if (order.status === "COLLECTED") {
-      setNotice("This reservation has already been collected.");
-      return;
-    }
-
-    if (
-      order.status === "EXPIRED" ||
-      Date.now() > new Date(order.expiresAt).getTime()
-    ) {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === order.id
-            ? { ...o, status: "EXPIRED" }
-            : o
-        )
-      );
-
-      setNotice(
-        "Pickup token has expired. This reservation cannot be collected."
-      );
-      return;
-    }
-
-    if (order.status !== "PENDING") {
-      setNotice(
-        `This reservation is ${String(order.status).toLowerCase()}.`
-      );
-      return;
-    }
-
-    setOrders((prev) =>
-      prev.map((o) =>
-        o.id === order.id
-          ? {
-              ...o,
-              status: "COLLECTED",
-              collectedAt: new Date().toISOString(),
-            }
-          : o
-      )
-    );
-
-    setNotice(
-      "QR verified successfully. Reservation marked as collected."
-    );
   };
+
+  const collect = async () => {
+    const done = await run(
+      () => orderService.confirmCollection(verified.reservationId),
+      "Reservation marked as collected."
+    );
+    if (done) {
+      setVerified(null);
+      setScan("");
+      setScannerKey((k) => k + 1);
+    }
+  };
+
+  const createShop = (e) => {
+    e.preventDefault();
+    run(() => registerShop(shopForm), "Shop registered.");
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate("/login");
+  };
+
+  if (status !== "ready") {
+    return (
+      <main className="wf-page">
+        <div className="wf-wrap">
+          <button onClick={handleLogout}>Logout</button>
+          {notice && <p className="wf-success">{notice}</p>}
+          {status === "loading" && <p>Loading your shop...</p>}
+          {status === "noShop" && (
+            <form className="wf-card wf-form" onSubmit={createShop}>
+              <h2>Register your shop</h2>
+              {[
+                ["shopName", "Shop name", "text"],
+                ["phone", "Phone", "tel"],
+                ["address", "Address", "text"],
+                ["category", "Category", "text"],
+                ["openingTime", "Opens", "time"],
+                ["closingTime", "Closes", "time"],
+              ].map(([key, label, type]) => (
+                <label key={key}>
+                  {label}
+                  <input
+                    required
+                    type={type}
+                    value={shopForm[key]}
+                    onChange={(e) => setShopForm({ ...shopForm, [key]: e.target.value })}
+                  />
+                </label>
+              ))}
+              <button className="wf-primary" disabled={busy}>Register shop</button>
+            </form>
+          )}
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="wf-page">
@@ -267,19 +277,14 @@ export default function ShopkeeperDashboard() {
         <div className="wf-heading">
           <div>
             <h1>
-              {currentShop?.shopName || "Shopkeeper Dashboard"}
+              {shopName}
             </h1>
             <p className="wf-muted">
               Manage only your shop's inventory and reservations.
             </p>
           </div>
 
-          <button
-            onClick={() => {
-              logout();
-              navigate("/login");
-            }}
-          >
+          <button onClick={handleLogout}>
             Logout
           </button>
         </div>
@@ -291,7 +296,6 @@ export default function ShopkeeperDashboard() {
             "add",
             "orders",
             "verify",
-            "shop",
           ].map((t) => (
             <button
               className={tab === t ? "selected" : ""}
@@ -303,6 +307,9 @@ export default function ShopkeeperDashboard() {
 
                 setTab(t);
                 setNotice("");
+                setVerified(null);
+                setScan("");
+                if (t !== "verify") load();
               }}
               key={t}
             >
@@ -312,7 +319,6 @@ export default function ShopkeeperDashboard() {
                 add: "Add product",
                 orders: "Reservations",
                 verify: "QR verification",
-                shop: "Shop details",
               }[t]}
             </button>
           ))}
@@ -343,7 +349,7 @@ export default function ShopkeeperDashboard() {
               <h2>
                 {
                   myOrders.filter(
-                    (o) => o.status === "PENDING"
+                    (o) => o.status === "RESERVED"
                   ).length
                 }
               </h2>
@@ -399,7 +405,7 @@ export default function ShopkeeperDashboard() {
 
               <div className="shopkeeper-product-details">
                 <strong>₹{p.price}</strong>
-                <span>Stock: {p.availableStock}</span>
+                <span>Available: {p.availableStock} · Reserved: {p.reservedStock}</span>
               </div>
 
               <span className={p.isActive === false ? "inactive-label" : "active-label"}>
@@ -411,29 +417,24 @@ export default function ShopkeeperDashboard() {
 
                 {p.isActive === false ? (
                   <button
-                    onClick={() => {
-                      setProductActive(p.id, true);
-                      setNotice("Product activated.");
-                    }}
+                    onClick={() =>
+                      run(() => productService.updateProduct(p.id, { isActive: true }), "Product activated.")
+                    }
                   >
                     Activate
                   </button>
                 ) : (
                   <button
-                    onClick={() => {
-                      setProductActive(p.id, false);
-                      setNotice("Product deactivated.");
-                    }}
+                    onClick={() =>
+                      run(() => productService.deactivateProduct(p.id), "Product deactivated.")
+                    }
                   >
                     Deactivate
                   </button>
                 )}
 
-                <button
-                  className="delete-product-btn"
-                  onClick={() => handleDelete(p)}
-                >
-                  Delete
+                <button onClick={() => offlineSale(p)} disabled={p.isActive === false}>
+                  Offline sale
                 </button>
               </div>
             </div>
@@ -455,7 +456,7 @@ export default function ShopkeeperDashboard() {
               {editingId
                 ? "Edit product"
                 : `Add product to ${
-                    currentShop?.shopName || "your shop"
+                    shopName
                   }`}
             </h2>
 
@@ -534,6 +535,7 @@ export default function ShopkeeperDashboard() {
                 Stock
                 <input
                   required
+                  disabled={Boolean(editingId)}
                   type="number"
                   min="0"
                   step="1"
@@ -570,7 +572,7 @@ export default function ShopkeeperDashboard() {
                 flexWrap: "wrap",
               }}
             >
-              <button className="wf-primary" type="submit">
+              <button className="wf-primary" type="submit" disabled={busy}>
                 {editingId ? "Update product" : "Save product"}
               </button>
 
@@ -594,12 +596,12 @@ export default function ShopkeeperDashboard() {
               myOrders.map((o) => (
                 <div
                   className="wf-row wf-product-row"
-                  key={o.id}
+                  key={o.reservationId}
                 >
                   <span>
-                    <b>{o.id}</b>
+                    <b>{o.reservationCode}</b>
                     <small>
-                      {o.customer.name} · ₹{o.total} ·{" "}
+                      {o.customer?.name} · {o.customer?.phone} · ₹{o.totalAmount} ·{" "}
                       {o.items.length} item(s)
                     </small>
                   </span>
@@ -622,7 +624,11 @@ export default function ShopkeeperDashboard() {
               page.
             </p>
 
-            <Scanner onResult={handleScanResult} />
+            <Scanner key={scannerKey} onResult={handleScanResult} />
+
+            <label>
+              Or upload a QR image: <input type="file" accept="image/*" onChange={uploadQR} />
+            </label>
 
             <textarea
               placeholder="Scanned QR data"
@@ -630,114 +636,29 @@ export default function ShopkeeperDashboard() {
               onChange={(e) => setScan(e.target.value)}
             />
 
-            <button className="wf-primary" onClick={verify}>
+            <button className="wf-primary" onClick={verify} disabled={!scan.trim()}>
               Verify reservation
             </button>
+
+            {verified && (
+              <div className="wf-card">
+                <h3>{verified.reservationCode}</h3>
+                {verified.items.map((i) => (
+                  <p key={i.productId}>
+                    {i.productName} × {i.quantity} — ₹{i.unitPrice * i.quantity}
+                  </p>
+                ))}
+                <b>Collect ₹{verified.totalAmount}</b>
+                <div>
+                  <button className="wf-primary" onClick={collect} disabled={busy}>
+                    Confirm collection
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
         )}
 
-        {tab === "shop" && (
-          <form
-            className="wf-card wf-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              updateShop(shopForm);
-              setNotice("Shop details updated.");
-            }}
-          >
-            <h2>Shop details</h2>
-
-            <label>
-              Shop name
-              <input
-                required
-                value={shopForm.shopName}
-                onChange={(e) =>
-                  setShopForm({
-                    ...shopForm,
-                    shopName: e.target.value,
-                  })
-                }
-              />
-            </label>
-
-            <label>
-              Phone
-              <input
-                required
-                value={shopForm.phone}
-                onChange={(e) =>
-                  setShopForm({
-                    ...shopForm,
-                    phone: e.target.value,
-                  })
-                }
-              />
-            </label>
-
-            <label>
-              Address
-              <input
-                required
-                value={shopForm.address}
-                onChange={(e) =>
-                  setShopForm({
-                    ...shopForm,
-                    address: e.target.value,
-                  })
-                }
-              />
-            </label>
-
-            <label>
-              Category
-              <input
-                required
-                value={shopForm.category}
-                onChange={(e) =>
-                  setShopForm({
-                    ...shopForm,
-                    category: e.target.value,
-                  })
-                }
-              />
-            </label>
-
-            <div className="wf-two">
-              <label>
-                Opens
-                <input
-                  type="time"
-                  value={shopForm.openingTime}
-                  onChange={(e) =>
-                    setShopForm({
-                      ...shopForm,
-                      openingTime: e.target.value,
-                    })
-                  }
-                />
-              </label>
-
-              <label>
-                Closes
-                <input
-                  type="time"
-                  value={shopForm.closingTime}
-                  onChange={(e) =>
-                    setShopForm({
-                      ...shopForm,
-                      closingTime: e.target.value,
-                    })
-                  }
-                />
-              </label>
-            </div>
-
-            <button className="wf-primary">
-              Save shop details
-            </button>
-          </form>
-        )}
       </div>
     </main>
   );
